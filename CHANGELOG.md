@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.2 - 2026-07-28
+
+### Fixed
+
+- Stop the bundled YS Hub Client library from registering an invalid
+  WooCommerce HPOS declaration from its vendor path.
+
 ## 1.2.1 — 2026-07-07
 
 ### 新增
