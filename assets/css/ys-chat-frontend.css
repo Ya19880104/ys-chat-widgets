@@ -7,6 +7,7 @@
 .ysch-wrap {
     position: fixed;
     bottom: var(--ysch-bottom, 30px);
+    bottom: calc(var(--ysch-bottom, 30px) + max(var(--ys-ec-buy-bar-height, 0px), var(--ysch-safe-area, 0px)) + var(--ysch-cart-offset, 0px));
     z-index: 99998;
     display: flex;
     flex-direction: column;

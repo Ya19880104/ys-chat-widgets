@@ -17,6 +17,9 @@
 
     var MOBILE_QUERY = '(max-width: 767px), (hover: none) and (pointer: coarse)';
     var FONT_STACK   = '-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans TC",sans-serif';
+    var FLOATING_BOTTOM = 'calc(var(--ysch-bottom, 30px) + max(var(--ys-ec-buy-bar-height, 0px), var(--ysch-safe-area, 0px)) + var(--ysch-cart-offset, 0px))';
+    var floatingStylesForced = false;
+    var refreshFloatingOffset = null;
 
     function isMobileLike() {
         try {
@@ -235,6 +238,180 @@
         closeBtn.focus();
     }
 
+    /** 由瀏覽器解析底距公式；測量節點沒有可見內容，讀完立即移除。 */
+    function floatingBaseBottom( wrap ) {
+        var probe = document.createElement( 'span' );
+        var cs = getComputedStyle( wrap );
+        probe.setAttribute( 'aria-hidden', 'true' );
+        probe.style.cssText = 'position:fixed!important;display:block!important;left:0!important;width:0!important;height:0!important;margin:0!important;padding:0!important;border:0!important;visibility:hidden!important;pointer-events:none!important;transition:none!important;animation:none!important;';
+        probe.style.setProperty( 'bottom', FLOATING_BOTTOM, 'important' );
+        var properties = [ '--ysch-bottom', '--ys-ec-buy-bar-height', '--ysch-safe-area' ];
+        for ( var i = 0; i < properties.length; i++ ) {
+            var value = cs.getPropertyValue( properties[ i ] );
+            if ( value ) { probe.style.setProperty( properties[ i ], value ); }
+        }
+        probe.style.setProperty( '--ysch-cart-offset', '0px' );
+        document.body.appendChild( probe );
+        var bottom = parseFloat( getComputedStyle( probe ).bottom );
+        document.body.removeChild( probe );
+        return bottom;
+    }
+
+    /** 讀取按鈕目前的位置，供 QR 卡片與浮動避讓共用。 */
+    function widgetAnchor( wrap, toggle ) {
+        var cs = getComputedStyle( wrap );
+        var rect = wrap.getBoundingClientRect();
+        var isLeft = wrap.classList.contains( 'ysch-pos-left' );
+        var isCenter = wrap.classList.contains( 'ysch-pos-center' );
+        return {
+            side: isCenter ? 'center' : ( isLeft ? 'left' : 'right' ),
+            side_px: parseInt( isLeft ? cs.left : cs.right, 10 ) || 20,
+            center_x: rect.left + rect.width / 2,
+            bottom: parseInt( cs.bottom, 10 ) || 30,
+            toggleH: toggle.offsetHeight || 56,
+        };
+    }
+
+    /** 沿核心公開高度與按鈕類別避讓，不改店家的原始距離設定。 */
+    function setupFloatingOffset( wrap, toggle ) {
+        var pending = false;
+        var integrated = false;
+        var positionForced = false;
+        var forcedBottom = '';
+        var originalBottom = wrap.style.getPropertyValue( 'bottom' );
+        var originalPriority = wrap.style.getPropertyPriority( 'bottom' );
+        var observed = [];
+        var sizeObserver = 'function' === typeof ResizeObserver ? new ResizeObserver( schedule ) : null;
+
+        function writeOffset( name, value ) {
+            if ( wrap.style.getPropertyValue( name ) !== value ) {
+                wrap.style.setProperty( name, value );
+            }
+        }
+
+        function update() {
+            pending = false;
+            var carts = document.querySelectorAll( '.ys-ec-mini-cart .ys-ec-mini-cart-toggle' );
+            var visible = [];
+            for ( var i = 0; i < carts.length; i++ ) {
+                var cartStyle = getComputedStyle( carts[ i ] );
+                var cartRect = carts[ i ].getBoundingClientRect();
+                if ( cartRect.width > 0 && cartRect.height > 0 && 'hidden' !== cartStyle.visibility && 'collapse' !== cartStyle.visibility && ! carts[ i ].closest( '[hidden], [inert], [aria-hidden="true"]' ) ) {
+                    visible.push( cartRect );
+                }
+                if ( sizeObserver && observed.indexOf( carts[ i ] ) < 0 ) {
+                    sizeObserver.observe( carts[ i ] );
+                    observed.push( carts[ i ] );
+                }
+            }
+            if ( sizeObserver ) {
+                observed = observed.filter( function ( el ) {
+                    if ( document.documentElement.contains( el ) ) { return true; }
+                    sizeObserver.unobserve( el );
+                    return false;
+                } );
+            }
+
+            var buyBar = getComputedStyle( document.body ).getPropertyValue( '--ys-ec-buy-bar-height' ).trim();
+            // 核心發布的是 px 高度；零高度與解除固定一樣還原原定位。
+            var hasCore = parseFloat( buyBar ) > 0 || visible.length > 0;
+            var styleMode = wrap.getAttribute( 'data-stylemode' ) || 'auto';
+            // 購買列高度已含安全區；底距公式取兩者較大值，避免重複墊高。
+            writeOffset( '--ysch-safe-area', hasCore ? 'env(safe-area-inset-bottom, 0px)' : '0px' );
+            var previous = parseFloat( wrap.style.getPropertyValue( '--ysch-cart-offset' ) ) || 0;
+            var baseBottom = hasCore ? floatingBaseBottom( wrap ) : 0;
+            var actualBottom = parseFloat( getComputedStyle( wrap ).bottom );
+            var positionOverridden = hasCore && ( ! isFinite( actualBottom ) || ! isFinite( baseBottom ) || Math.abs( actualBottom - baseBottom - previous ) > 0.5 );
+            // 只修復核心元件需要的定位；關閉相容模式時尊重佈景的定位覆寫。
+            if ( hasCore && ( 'force' === styleMode || floatingStylesForced || ( 'auto' === styleMode && ( positionForced || positionOverridden ) ) ) ) {
+                if ( ! positionForced || wrap.style.getPropertyValue( 'bottom' ) !== forcedBottom || 'important' !== wrap.style.getPropertyPriority( 'bottom' ) ) {
+                    wrap.style.setProperty( 'bottom', FLOATING_BOTTOM, 'important' );
+                    forcedBottom = wrap.style.getPropertyValue( 'bottom' );
+                }
+                positionForced = true;
+            } else if ( positionForced ) {
+                if ( wrap.style.getPropertyValue( 'bottom' ) === forcedBottom && 'important' === wrap.style.getPropertyPriority( 'bottom' ) ) {
+                    wrap.style.setProperty( 'bottom', originalBottom, originalPriority );
+                }
+                positionForced = false;
+            }
+            actualBottom = parseFloat( getComputedStyle( wrap ).bottom );
+            var appliedOffset = isFinite( actualBottom ) && isFinite( baseBottom ) ? actualBottom - baseBottom : 0;
+            var mayOffset = hasCore && isFinite( baseBottom ) && ( 'off' !== styleMode || ! positionOverridden );
+            var pieces = [ toggle.getBoundingClientRect() ];
+            if ( wrap.classList.contains( 'ysch-open' ) ) {
+                var items = wrap.querySelectorAll( '.ysch-item' );
+                for ( var k = 0; k < items.length; k++ ) {
+                    var itemRect = items[ k ].getBoundingClientRect();
+                    if ( itemRect.width > 0 && itemRect.height > 0 && 'hidden' !== getComputedStyle( items[ k ] ).visibility ) { pieces.push( itemRect ); }
+                }
+            }
+            var cs = getComputedStyle( wrap );
+            var gap = parseFloat( cs.rowGap ) || parseFloat( cs.gap ) || 0;
+            var offset = 0;
+            for ( var j = 0; mayOffset && j < visible.length; j++ ) {
+                var cart = visible[ j ];
+                for ( var p = 0; p < pieces.length; p++ ) {
+                    var piece = pieces[ p ];
+                    var unshiftedTop = piece.top + appliedOffset;
+                    var unshiftedBottom = piece.bottom + appliedOffset;
+                    if ( piece.left < cart.right && piece.right > cart.left
+                        && unshiftedTop < cart.bottom + gap && unshiftedBottom > cart.top - gap ) {
+                        offset = Math.max( offset, unshiftedBottom - cart.top + gap );
+                    }
+                }
+            }
+            writeOffset( '--ysch-cart-offset', Math.max( 0, Math.ceil( offset ) ) + 'px' );
+
+            if ( qrCard && ( hasCore || integrated ) ) {
+                var anchor = widgetAnchor( wrap, toggle );
+                qrCard.style.bottom = ( anchor.bottom + anchor.toggleH + 14 ) + 'px';
+                if ( 'center' === anchor.side ) {
+                    qrCard.style.left = anchor.center_x + 'px';
+                    qrCard.style.removeProperty( 'right' );
+                } else {
+                    qrCard.style[ 'left' === anchor.side ? 'left' : 'right' ] = anchor.side_px + 'px';
+                }
+            }
+            integrated = hasCore;
+        }
+
+        function schedule() {
+            if ( pending ) { return; }
+            pending = true;
+            requestAnimationFrame( update );
+        }
+
+        function isCartNode( node ) {
+            return node && 1 === node.nodeType && ( node.matches( '.ys-ec-mini-cart' ) || node.closest( '.ys-ec-mini-cart' ) );
+        }
+
+        if ( sizeObserver ) { sizeObserver.observe( toggle ); sizeObserver.observe( wrap ); }
+        if ( 'function' === typeof MutationObserver ) {
+            new MutationObserver( function ( mutations ) {
+                for ( var i = 0; i < mutations.length; i++ ) {
+                    var change = mutations[ i ];
+                    if ( ( 'attributes' === change.type && ( change.target === document.body || change.target === document.documentElement || change.target === wrap || change.target.querySelector( '.ys-ec-mini-cart' ) ) ) || isCartNode( change.target ) ) {
+                        schedule();
+                        return;
+                    }
+                    var nodes = Array.prototype.slice.call( change.addedNodes ).concat( Array.prototype.slice.call( change.removedNodes ) );
+                    for ( var j = 0; j < nodes.length; j++ ) {
+                        if ( isCartNode( nodes[ j ] ) || ( 1 === nodes[ j ].nodeType && nodes[ j ].querySelector( '.ys-ec-mini-cart' ) ) ) { schedule(); return; }
+                    }
+                }
+            } ).observe( document.documentElement, { attributes: true, attributeFilter: [ 'class', 'style', 'hidden', 'inert', 'aria-hidden' ], childList: true, subtree: true } );
+        }
+        refreshFloatingOffset = schedule;
+        wrap.addEventListener( 'transitionend', function ( event ) {
+            if ( 'transform' === event.propertyName && event.target.classList.contains( 'ysch-item-row' ) ) { schedule(); }
+        } );
+        window.addEventListener( 'resize', schedule );
+        window.addEventListener( 'load', schedule );
+        if ( window.visualViewport ) { window.visualViewport.addEventListener( 'resize', schedule ); }
+        update();
+    }
+
     /* ── 初始化 ───────────────────────────── */
 
     function init() {
@@ -285,23 +462,13 @@
                 }
                 e.preventDefault();
 
-                var cs = getComputedStyle( wrap );
-                var rect = wrap.getBoundingClientRect();
-                var isLeft = wrap.classList.contains( 'ysch-pos-left' );
-                var isCenter = wrap.classList.contains( 'ysch-pos-center' );
                 openQrCard( {
                     url:   item.getAttribute( 'href' ),
                     label: item.getAttribute( 'data-applabel' ) || '',
                     value: item.getAttribute( 'data-appvalue' ) || '',
                     color: item.getAttribute( 'data-appcolor' ) || '#8fa8b8',
                     fg:    item.getAttribute( 'data-appfg' ) || '#ffffff',
-                    anchor: {
-                        side:    isCenter ? 'center' : ( isLeft ? 'left' : 'right' ),
-                        side_px: parseInt( isLeft ? cs.left : cs.right, 10 ) || 20,
-                        center_x: rect.left + rect.width / 2,
-                        bottom:  parseInt( cs.bottom, 10 ) || 30,
-                        toggleH: toggle.offsetHeight || 56,
-                    },
+                    anchor: widgetAnchor( wrap, toggle ),
                 } );
             } );
         }
@@ -311,6 +478,7 @@
         if ( 'auto' === styleMode ) {
             setupAutoHeal( wrap, toggle );
         }
+        setupFloatingOffset( wrap, toggle );
     }
 
     /** 以 !important 逐條套用（JS 端最高優先級，連 stylesheet !important 都壓得過）。 */
@@ -336,6 +504,8 @@
         var fg    = wrap.getAttribute( 'data-fg' ) || '#ffffff';
         var outer = ( parseInt( wrap.getAttribute( 'data-outer' ), 10 ) || 56 ) + 'px';
         var inner = ( parseInt( wrap.getAttribute( 'data-inner' ), 10 ) || 46 ) + 'px';
+        floatingStylesForced = true;
+        if ( refreshFloatingOffset ) { refreshFloatingOffset(); }
         setImportant( toggle, {
             'position': 'relative', 'box-sizing': 'border-box', 'display': 'flex',
             'align-items': 'center', 'justify-content': 'center',
