@@ -17,7 +17,9 @@
 
     var MOBILE_QUERY = '(max-width: 767px), (hover: none) and (pointer: coarse)';
     var FONT_STACK   = '-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans TC",sans-serif';
-    var FLOATING_BOTTOM = 'calc(var(--ysch-bottom, 30px) + max(var(--ys-ec-buy-bar-height, 0px), var(--ysch-safe-area, 0px)) + var(--ysch-cart-offset, 0px))';
+    // 按鈕與底部固定列之間最多留 30px；店家設定的距離底部比「列的高度＋間距」高時，照店家的設定，不疊加。
+    var BAR_GAP = 30;
+    var FLOATING_BOTTOM = 'calc(max(var(--ysch-bottom, 30px), min(var(--ysch-bottom, 30px), ' + BAR_GAP + 'px) + max(var(--ys-ec-buy-bar-height, 0px), var(--ysch-bar-height, 0px), var(--ysch-safe-area, 0px))) + var(--ysch-cart-offset, 0px))';
     var floatingStylesForced = false;
     var refreshFloatingOffset = null;
 
@@ -242,10 +244,11 @@
     function floatingBaseBottom( wrap ) {
         var probe = document.createElement( 'span' );
         var cs = getComputedStyle( wrap );
+        probe.className = 'ysch-probe';
         probe.setAttribute( 'aria-hidden', 'true' );
         probe.style.cssText = 'position:fixed!important;display:block!important;left:0!important;width:0!important;height:0!important;margin:0!important;padding:0!important;border:0!important;visibility:hidden!important;pointer-events:none!important;transition:none!important;animation:none!important;';
         probe.style.setProperty( 'bottom', FLOATING_BOTTOM, 'important' );
-        var properties = [ '--ysch-bottom', '--ys-ec-buy-bar-height', '--ysch-safe-area' ];
+        var properties = [ '--ysch-bottom', '--ys-ec-buy-bar-height', '--ysch-bar-height', '--ysch-safe-area' ];
         for ( var i = 0; i < properties.length; i++ ) {
             var value = cs.getPropertyValue( properties[ i ] );
             if ( value ) { probe.style.setProperty( properties[ i ], value ); }
@@ -280,7 +283,7 @@
         return { left: left, right: left + el.offsetWidth, top: top, bottom: top + el.offsetHeight };
     }
 
-    /** 沿核心公開高度與按鈕類別避讓，不改店家的原始距離設定。 */
+    /** 沿核心公開高度、按鈕類別與畫面底部的固定列避讓，不改店家的原始距離設定。 */
     function setupFloatingOffset( wrap, toggle ) {
         // 瀏覽器不認得 max() 時底距公式會失效，維持原本的固定底距。
         if ( ! window.CSS || ! CSS.supports || ! CSS.supports( 'bottom', 'max(0px, 1px)' ) ) { return; }
@@ -294,6 +297,120 @@
         var originalPriority = wrap.style.getPropertyPriority( 'bottom' );
         var observed = [];
         var sizeObserver = 'function' === typeof ResizeObserver ? new ResizeObserver( schedule ) : null;
+        // 只有安裝 YS CART 的網站會量畫面底部的固定列；其他網站完全不量。
+        var watchBars = '1' === wrap.getAttribute( 'data-yscart' ) && 'function' === typeof document.elementsFromPoint;
+        var bars = [];
+        var barHeight = 0;
+        var barTimer = 0;
+        var barUrgent = false;
+        var lastScroll = 0;
+
+        /**
+         * 這個元素如果是貼著底線的固定列，回傳它的上緣；不是就回傳底線。
+         * 全螢幕遮罩、超過半個畫面的面板、窄的浮動工具、收在畫面外或看不見的都不算；
+         * 有些佈景會把整塊頁尾固定在底部，捲到底才露出來，所以頁尾要夠矮才算。
+         */
+        function barTop( el, box, floor, reach ) {
+            var cs = getComputedStyle( el );
+            var rect = el.getBoundingClientRect();
+            var pinned = 'fixed' === cs.position || ( cs.position.indexOf( 'sticky' ) >= 0 && 'auto' !== cs.bottom );
+            var height = Math.min( rect.bottom, floor ) - rect.top;
+            var most = el.matches( 'footer, [role="contentinfo"], #footer, .site-footer' ) ? 120 : window.innerHeight / 2;
+            if ( ! pinned || 'visible' !== cs.visibility || height < 1 || height > most || rect.bottom <= floor - reach
+                || rect.width < document.documentElement.clientWidth / 2 || rect.left >= box.right || rect.right <= box.left ) { return floor; }
+            for ( var node = el; node; node = node.parentElement ) {
+                if ( 0 === parseFloat( getComputedStyle( node ).opacity ) ) { return floor; }
+            }
+            return rect.top;
+        }
+
+        /** 只留下符合條件的固定列，其餘不再盯著大小。 */
+        function keepBars( wanted ) {
+            bars = bars.filter( function ( el ) {
+                if ( wanted( el ) ) { return true; }
+                if ( sizeObserver ) { sizeObserver.unobserve( el ); }
+                return false;
+            } );
+        }
+
+        /** 在底線上方、聊天按鈕會停的那一塊找固定列；墊在頁面內容後面的不算。 */
+        function findBars( box, floor, rest ) {
+            var front = [];
+            var behind = [];
+            var size = toggle.offsetHeight;
+            var right = document.documentElement.clientWidth - 2;
+            var xs = [ box.left + 4, ( box.left + box.right ) / 2, box.right - 4 ];
+            var ys = [ 2, 20, rest + 1, rest + size / 2, rest + size - 1 ];
+            for ( var i = 0; i < xs.length * ys.length; i++ ) {
+                var stack = document.elementsFromPoint( Math.max( 1, Math.min( right, xs[ i % xs.length ] ) ), floor - ys[ Math.floor( i / xs.length ) ] );
+                var covered = false;
+                for ( var j = 0; j < stack.length; j++ ) {
+                    if ( wrap.contains( stack[ j ] ) || ( qrCard && qrCard.contains( stack[ j ] ) ) || stack[ j ].closest( '.ys-ec-mini-cart' ) ) { continue; }
+                    if ( covered ) {
+                        for ( var k = 0; k < bars.length; k++ ) {
+                            if ( bars[ k ].contains( stack[ j ] ) ) { behind.push( bars[ k ] ); }
+                        }
+                        continue;
+                    }
+                    var floating = false;
+                    for ( var el = stack[ j ]; el && el !== document.body && el !== document.documentElement; el = el.parentElement ) {
+                        var position = getComputedStyle( el ).position;
+                        if ( 'fixed' === position ) { floating = true; }
+                        if ( ( 'fixed' === position || position.indexOf( 'sticky' ) >= 0 ) && barTop( el, box, floor, rest + size ) < floor ) {
+                            front.push( el );
+                            if ( bars.indexOf( el ) < 0 ) {
+                                bars.push( el );
+                                if ( sizeObserver ) { sizeObserver.observe( el ); }
+                            }
+                        }
+                    }
+                    // 一般頁面內容以下的都被蓋住了。
+                    covered = ! floating;
+                }
+            }
+            keepBars( function ( bar ) { return behind.indexOf( bar ) < 0 || front.indexOf( bar ) >= 0; } );
+        }
+
+        /** 畫面底部的固定列總共多高，上下疊好幾條時算到最上面那條；沒有就是 0。 */
+        function measureBars() {
+            var cs = getComputedStyle( wrap );
+            var box = wrap.getBoundingClientRect();
+            if ( ! watchBars || 'fixed' !== cs.position || ! box.width ) { return 0; }
+            keepBars( function ( bar ) { return document.documentElement.contains( bar ); } );
+            var floor = box.bottom + parseFloat( cs.bottom );
+            var level = floor;
+            var size = toggle.offsetHeight;
+            var rest = parseFloat( wrap.style.getPropertyValue( '--ysch-bottom' ) );
+            if ( ! isFinite( rest ) ) { rest = BAR_GAP; }
+            for ( var round = 0; round < 4; round++ ) {
+                findBars( box, level, rest );
+                var top = level;
+                for ( var i = 0; i < bars.length; i++ ) { top = Math.min( top, barTop( bars[ i ], box, level, rest + size ) ); }
+                // 找不到更高的列，或再往上就放不下按鈕，就停在這裡。
+                if ( top >= level || top < size + BAR_GAP ) { break; }
+                level = top;
+                rest = Math.min( rest, BAR_GAP );
+            }
+            return Math.round( ( floor - level ) * 100 ) / 100;
+        }
+
+        /** 稍後量一次固定列，高度有變才重新擺放。捲動中不量，停下來才量；urgent 是畫面上的元件有增減或剛跑完動畫。 */
+        function checkBars( urgent ) {
+            barUrgent = barUrgent || urgent;
+            if ( barTimer ) { return; }
+            barTimer = setTimeout( function () {
+                barTimer = 0;
+                if ( ! barUrgent && Date.now() - lastScroll < 150 ) { checkBars( false ); return; }
+                barUrgent = false;
+                var height = measureBars();
+                if ( height !== barHeight ) {
+                    barHeight = height;
+                    schedule();
+                    // 列可能還在滑動，隔一下再量，直到停住。
+                    checkBars( true );
+                }
+            }, 100 );
+        }
 
         function writeOffset( name, value ) {
             if ( wrap.style.getPropertyValue( name ) !== value ) {
@@ -346,14 +463,16 @@
             }
 
             var buyBar = getComputedStyle( document.body ).getPropertyValue( '--ys-ec-buy-bar-height' ).trim();
+            barHeight = measureBars();
             // 核心發布的是 px 高度；零高度與解除固定一樣還原原定位。
-            var hasCore = parseFloat( buyBar ) > 0 || visible.length > 0;
+            var hasCore = parseFloat( buyBar ) > 0 || barHeight > 0 || visible.length > 0;
             lastBuyBar = document.body.style.getPropertyValue( '--ys-ec-buy-bar-height' );
             // 沒有核心元件（含沒有安裝 YS CART）的頁面不改任何樣式，只在購物車面板展開時收起。
             if ( ! hasCore && ! integrated ) { hideBehindPanel(); return; }
             var styleMode = wrap.getAttribute( 'data-stylemode' ) || 'auto';
             // 購買列高度已含安全區；底距公式取兩者較大值，避免重複墊高。
             writeOffset( '--ysch-safe-area', hasCore ? 'env(safe-area-inset-bottom, 0px)' : '0px' );
+            if ( watchBars ) { writeOffset( '--ysch-bar-height', barHeight + 'px' ); }
             var previous = parseFloat( wrap.style.getPropertyValue( '--ysch-cart-offset' ) ) || 0;
             var baseBottom = hasCore ? floatingBaseBottom( wrap ) : 0;
             if ( hasCore && ! positionForced ) { placeBottom( originalPriority ); }
@@ -427,6 +546,8 @@
             new MutationObserver( function ( mutations ) {
                 for ( var i = 0; i < mutations.length; i++ ) {
                     var change = mutations[ i ];
+                    // 重複設成同一個值（例如每次捲動都再加一次同樣的類別）不算有變。
+                    if ( watchBars && 'attributes' === change.type && change.oldValue === change.target.getAttribute( change.attributeName ) ) { continue; }
                     // 佈景捲動時常改 html／body 的行內樣式；購買列高度沒變就不重算。
                     if ( 'style' === change.attributeName && ( change.target === document.body || change.target === document.documentElement )
                         && lastBuyBar === document.body.style.getPropertyValue( '--ys-ec-buy-bar-height' ) ) { continue; }
@@ -437,9 +558,12 @@
                     var nodes = Array.prototype.slice.call( change.addedNodes ).concat( Array.prototype.slice.call( change.removedNodes ) );
                     for ( var j = 0; j < nodes.length; j++ ) {
                         if ( isCartNode( nodes[ j ] ) || ( 1 === nodes[ j ].nodeType && nodes[ j ].querySelector( '.ys-ec-mini-cart' ) ) ) { schedule(); return; }
+                        if ( watchBars && 1 === nodes[ j ].nodeType && ! nodes[ j ].classList.contains( 'ysch-probe' ) ) { checkBars( true ); }
                     }
+                    // 固定列用類別、屬性或行內樣式出現或收掉。
+                    if ( watchBars && 'attributes' === change.type && ! wrap.contains( change.target ) ) { checkBars( 'style' !== change.attributeName ); }
                 }
-            } ).observe( document.documentElement, { attributes: true, attributeFilter: [ 'class', 'style', 'hidden', 'inert', 'aria-hidden' ], childList: true, subtree: true } );
+            } ).observe( document.documentElement, { attributes: true, attributeOldValue: watchBars, attributeFilter: [ 'class', 'style', 'hidden', 'inert', 'aria-hidden' ].concat( watchBars ? [ 'open' ] : [] ), childList: true, subtree: true } );
         }
         refreshFloatingOffset = schedule;
         wrap.addEventListener( 'transitionend', function ( event ) {
@@ -449,8 +573,15 @@
         [ 'animationend', 'transitionend' ].forEach( function ( type ) {
             document.addEventListener( type, function ( event ) {
                 if ( event.target.matches && event.target.matches( '.ys-ec-mini-cart, .ys-ec-mini-cart-toggle, .ys-ec-mini-cart-panel' ) ) { schedule(); }
+                if ( watchBars && ! wrap.contains( event.target ) ) { checkBars( true ); }
             } );
         } );
+        if ( watchBars ) {
+            window.addEventListener( 'scroll', function () {
+                lastScroll = Date.now();
+                checkBars( false );
+            }, { passive: true } );
+        }
         window.addEventListener( 'resize', schedule );
         window.addEventListener( 'load', schedule );
         if ( window.visualViewport ) { window.visualViewport.addEventListener( 'resize', schedule ); }

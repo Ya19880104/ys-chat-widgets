@@ -177,6 +177,8 @@ class YSChatFrontend {
         }
         // 只有 force 模式在 server 端就加 !important；auto 交給 JS 偵測後補上（省去友善主題的多餘 !important）。
         $force = ( 'force' === $style_mode );
+        // 有安裝 YS CART 才讓前端量畫面底部的固定列（確認下單列、佈景的底部選單等）並讓開；沒有安裝時輸出不變。
+        $has_yscart = defined( 'YS_ECOMMERCE_VERSION' );
 
         // Wrap 定位一律 inline（主題極少覆蓋 fixed 的自訂 ID，故不用 !important）：含 center 對齊。
         $wrap_pos  = 'position:fixed;z-index:99998;display:flex;flex-direction:column;gap:12px;bottom:' . $bottom . 'px;';
@@ -226,7 +228,7 @@ class YSChatFrontend {
             'margin'          => '0',
         ], $force );
         ?>
-<div id="ys-chat-widgets" class="ysch-wrap ysch-pos-<?php echo esc_attr( $position ); ?>" data-mode="<?php echo esc_attr( ( 'popup' === ( $settings['mode'] ?? 'redirect' ) ) ? 'popup' : 'redirect' ); ?>" data-stylemode="<?php echo esc_attr( $style_mode ); ?>" data-color="<?php echo esc_attr( $color ); ?>" data-fg="<?php echo esc_attr( $toggle_fg ); ?>" data-outer="<?php echo esc_attr( (string) $size_outer ); ?>" data-inner="<?php echo esc_attr( (string) $size_inner ); ?>" style="<?php echo esc_attr( $style ); ?>">
+<div id="ys-chat-widgets" class="ysch-wrap ysch-pos-<?php echo esc_attr( $position ); ?>" data-mode="<?php echo esc_attr( ( 'popup' === ( $settings['mode'] ?? 'redirect' ) ) ? 'popup' : 'redirect' ); ?>" data-stylemode="<?php echo esc_attr( $style_mode ); ?>" data-color="<?php echo esc_attr( $color ); ?>" data-fg="<?php echo esc_attr( $toggle_fg ); ?>" data-outer="<?php echo esc_attr( (string) $size_outer ); ?>" data-inner="<?php echo esc_attr( (string) $size_inner ); ?>"<?php echo $has_yscart ? ' data-yscart="1"' : ''; ?> style="<?php echo esc_attr( $style ); ?>">
     <ul class="ysch-items" role="list">
         <?php
         foreach ( (array) $settings['apps'] as $app ) {
