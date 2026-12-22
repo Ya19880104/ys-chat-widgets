@@ -308,6 +308,20 @@
             }
         }
 
+        /** 購物車面板展開且左右重疊時先收起聊天按鈕，關閉面板後再顯示；店家藏起浮動購物車、用自己的按鈕開面板時也一樣。 */
+        function hideBehindPanel() {
+            var panel = document.querySelector( '.ys-ec-mini-cart-panel.ys-ec-mini-cart-open' );
+            var covered = false;
+            if ( panel ) {
+                var button = layoutRect( toggle );
+                var rect = panel.getBoundingClientRect();
+                covered = button.left < rect.right && button.right > rect.left;
+            }
+            writeOffset( 'visibility', covered ? 'hidden' : '' );
+            // 展開中的選單在樣式表裡指定了可見，要跟著一起收。
+            list.style.visibility = covered ? 'hidden' : '';
+        }
+
         function update() {
             pending = false;
             var carts = document.querySelectorAll( '.ys-ec-mini-cart .ys-ec-mini-cart-toggle' );
@@ -335,8 +349,8 @@
             // 核心發布的是 px 高度；零高度與解除固定一樣還原原定位。
             var hasCore = parseFloat( buyBar ) > 0 || visible.length > 0;
             lastBuyBar = document.body.style.getPropertyValue( '--ys-ec-buy-bar-height' );
-            // 沒有核心元件（含沒有安裝 YS CART）的頁面不改任何樣式。
-            if ( ! hasCore && ! integrated ) { return; }
+            // 沒有核心元件（含沒有安裝 YS CART）的頁面不改任何樣式，只在購物車面板展開時收起。
+            if ( ! hasCore && ! integrated ) { hideBehindPanel(); return; }
             var styleMode = wrap.getAttribute( 'data-stylemode' ) || 'auto';
             // 購買列高度已含安全區；底距公式取兩者較大值，避免重複墊高。
             writeOffset( '--ysch-safe-area', hasCore ? 'env(safe-area-inset-bottom, 0px)' : '0px' );
@@ -378,13 +392,7 @@
             offset = Math.max( 0, Math.ceil( offset ) );
             writeOffset( '--ysch-cart-offset', offset + 'px' );
 
-            // 收合的選單仍佔著版面，不能擋到底下的購物車面板與頁面按鈕。
-            writeOffset( 'pointer-events', hasCore ? 'none' : '' );
-            toggle.style.pointerEvents = hasCore ? 'auto' : '';
-            // 購物車面板展開且左右重疊時先收起聊天按鈕，關閉面板後再顯示。
-            var panel = document.querySelector( '.ys-ec-mini-cart-panel.ys-ec-mini-cart-open' );
-            var panelRect = hasCore && panel ? panel.getBoundingClientRect() : null;
-            writeOffset( 'visibility', panelRect && pieces[ 0 ].left < panelRect.right && pieces[ 0 ].right > panelRect.left ? 'hidden' : '' );
+            hideBehindPanel();
             // 抬高後放不下全部聯絡項目時，選單改成可以捲動。
             var room = window.innerHeight - ( mayOffset ? baseBottom + offset : actualBottom ) - toggle.offsetHeight - gap - 8;
             var tooTall = hasCore && list.scrollHeight > room;
@@ -436,6 +444,12 @@
         refreshFloatingOffset = schedule;
         wrap.addEventListener( 'transitionend', function ( event ) {
             if ( 'transform' === event.propertyName && event.target.classList.contains( 'ysch-item-row' ) ) { schedule(); }
+        } );
+        // 購物車用動畫滑入或改變寬度時，剛開始量到的還不是最後位置，停下來後再量一次。
+        [ 'animationend', 'transitionend' ].forEach( function ( type ) {
+            document.addEventListener( type, function ( event ) {
+                if ( event.target.matches && event.target.matches( '.ys-ec-mini-cart, .ys-ec-mini-cart-toggle, .ys-ec-mini-cart-panel' ) ) { schedule(); }
+            } );
         } );
         window.addEventListener( 'resize', schedule );
         window.addEventListener( 'load', schedule );

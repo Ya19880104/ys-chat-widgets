@@ -18,6 +18,10 @@
 .ysch-pos-right { right: var(--ysch-side, 20px); }
 .ysch-pos-left  { left: var(--ysch-side, 20px); align-items: flex-start; }
 
+/* 收合時選單仍佔著透明的版面，外框不接點擊、只有按鈕接，才不會擋住底下的頁面；展開時照舊。 */
+.ysch-wrap:not(.ysch-open) { pointer-events: none; }
+.ysch-toggle { pointer-events: auto; }
+
 /* ── App 清單 ─────────────────────────────── */
 .ysch-items {
     list-style: none;

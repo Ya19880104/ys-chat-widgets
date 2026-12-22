@@ -1,13 +1,7 @@
 # YS CHAT Widgets
 
-浮動聯絡按鈕外掛 — LINE、Messenger、WhatsApp、電話、Email 等 12 種聯絡方式，
-可控制左下 / 右下位置，點擊展開。
-
-## 未發布
-
-- 聊天按鈕與聯絡選單會避開 YS CART 的手機購買列及同側浮動購物車，並保留底部安全區。
-- YS CART 的購物車面板展開並與聊天按鈕左右重疊時，先收起聊天按鈕，關閉面板後再顯示。
-- 避開後畫面高度放不下全部聯絡項目時，聯絡選單可以上下捲動。
+浮動聯絡按鈕外掛 — LINE、Messenger、WhatsApp、電話、Email 等 13 種聯絡方式，
+可控制左下 / 中下 / 右下位置，點擊展開。
 
 ## 特色
 
@@ -22,10 +16,13 @@
 - **NinjaTeam Click to Chat 一鍵移轉**：初次啟用時自動偵測 WP Support All-in-One
   （support-chat），自動移轉全部 App 與外觀設定（含 redirect / popup 點擊模式）、
   修正 LINE 連結格式、停用舊外掛。沒安裝的話就直接以預設值啟用，不做任何多餘動作。
+- **不擋 YS CART 的購物流程**：有安裝 YS CART 時，按鈕會讓開手機商品頁底部的「加入購物車」列
+  與同一側的浮動購物車；打開購物車面板時先收起，關掉後再出現。聯絡方式太多、畫面放不下時，
+  選單可以上下捲動。不需要另外設定。
 
 ## 支援的聯絡方式
 
-LINE / Messenger / WhatsApp / 電話 / Email / Telegram / Viber / Zalo /
+LINE / Messenger / WhatsApp / 電話 / Email / Telegram / Instagram / Viber / Zalo /
 KakaoTalk / WeChat / Snapchat / 自訂連結
 
 ## 系統需求
@@ -36,7 +33,7 @@ KakaoTalk / WeChat / Snapchat / 自訂連結
 ## 安裝
 
 1. 上傳 `ys-chat-widgets.zip` 至「外掛 → 安裝外掛 → 上傳」。
-2. 啟用後至「YS CHAT Widgets」設定頁挑選聯絡方式即可。
+2. 啟用後至後台左側選單「SUPPORT CHAT」挑選聯絡方式即可。
 
 ## 版本紀錄
 
