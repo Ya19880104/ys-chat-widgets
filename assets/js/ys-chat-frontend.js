@@ -272,8 +272,20 @@
         };
     }
 
+    /** 元件的版面矩形：扣掉滑鼠移入的放大效果，位置才不會跟著跳。 */
+    function layoutRect( el ) {
+        var rect = el.getBoundingClientRect();
+        var left = rect.left + ( rect.width - el.offsetWidth ) / 2;
+        var top = rect.top + ( rect.height - el.offsetHeight ) / 2;
+        return { left: left, right: left + el.offsetWidth, top: top, bottom: top + el.offsetHeight };
+    }
+
     /** 沿核心公開高度與按鈕類別避讓，不改店家的原始距離設定。 */
     function setupFloatingOffset( wrap, toggle ) {
+        // 瀏覽器不認得 max() 時底距公式會失效，維持原本的固定底距。
+        if ( ! window.CSS || ! CSS.supports || ! CSS.supports( 'bottom', 'max(0px, 1px)' ) ) { return; }
+        var list = wrap.querySelector( '.ysch-items' );
+        var lastBuyBar = '';
         var pending = false;
         var integrated = false;
         var positionForced = false;
@@ -289,6 +301,13 @@
             }
         }
 
+        function placeBottom( priority ) {
+            if ( ! forcedBottom || wrap.style.getPropertyValue( 'bottom' ) !== forcedBottom || priority !== wrap.style.getPropertyPriority( 'bottom' ) ) {
+                wrap.style.setProperty( 'bottom', FLOATING_BOTTOM, priority );
+                forcedBottom = wrap.style.getPropertyValue( 'bottom' );
+            }
+        }
+
         function update() {
             pending = false;
             var carts = document.querySelectorAll( '.ys-ec-mini-cart .ys-ec-mini-cart-toggle' );
@@ -297,7 +316,7 @@
                 var cartStyle = getComputedStyle( carts[ i ] );
                 var cartRect = carts[ i ].getBoundingClientRect();
                 if ( cartRect.width > 0 && cartRect.height > 0 && 'hidden' !== cartStyle.visibility && 'collapse' !== cartStyle.visibility && ! carts[ i ].closest( '[hidden], [inert], [aria-hidden="true"]' ) ) {
-                    visible.push( cartRect );
+                    visible.push( layoutRect( carts[ i ] ) );
                 }
                 if ( sizeObserver && observed.indexOf( carts[ i ] ) < 0 ) {
                     sizeObserver.observe( carts[ i ] );
@@ -315,22 +334,23 @@
             var buyBar = getComputedStyle( document.body ).getPropertyValue( '--ys-ec-buy-bar-height' ).trim();
             // 核心發布的是 px 高度；零高度與解除固定一樣還原原定位。
             var hasCore = parseFloat( buyBar ) > 0 || visible.length > 0;
+            lastBuyBar = document.body.style.getPropertyValue( '--ys-ec-buy-bar-height' );
+            // 沒有核心元件（含沒有安裝 YS CART）的頁面不改任何樣式。
+            if ( ! hasCore && ! integrated ) { return; }
             var styleMode = wrap.getAttribute( 'data-stylemode' ) || 'auto';
             // 購買列高度已含安全區；底距公式取兩者較大值，避免重複墊高。
             writeOffset( '--ysch-safe-area', hasCore ? 'env(safe-area-inset-bottom, 0px)' : '0px' );
             var previous = parseFloat( wrap.style.getPropertyValue( '--ysch-cart-offset' ) ) || 0;
             var baseBottom = hasCore ? floatingBaseBottom( wrap ) : 0;
+            if ( hasCore && ! positionForced ) { placeBottom( originalPriority ); }
             var actualBottom = parseFloat( getComputedStyle( wrap ).bottom );
             var positionOverridden = hasCore && ( ! isFinite( actualBottom ) || ! isFinite( baseBottom ) || Math.abs( actualBottom - baseBottom - previous ) > 0.5 );
             // 只修復核心元件需要的定位；關閉相容模式時尊重佈景的定位覆寫。
             if ( hasCore && ( 'force' === styleMode || floatingStylesForced || ( 'auto' === styleMode && ( positionForced || positionOverridden ) ) ) ) {
-                if ( ! positionForced || wrap.style.getPropertyValue( 'bottom' ) !== forcedBottom || 'important' !== wrap.style.getPropertyPriority( 'bottom' ) ) {
-                    wrap.style.setProperty( 'bottom', FLOATING_BOTTOM, 'important' );
-                    forcedBottom = wrap.style.getPropertyValue( 'bottom' );
-                }
+                placeBottom( 'important' );
                 positionForced = true;
-            } else if ( positionForced ) {
-                if ( wrap.style.getPropertyValue( 'bottom' ) === forcedBottom && 'important' === wrap.style.getPropertyPriority( 'bottom' ) ) {
+            } else if ( ! hasCore ) {
+                if ( wrap.style.getPropertyValue( 'bottom' ) === forcedBottom ) {
                     wrap.style.setProperty( 'bottom', originalBottom, originalPriority );
                 }
                 positionForced = false;
@@ -338,14 +358,8 @@
             actualBottom = parseFloat( getComputedStyle( wrap ).bottom );
             var appliedOffset = isFinite( actualBottom ) && isFinite( baseBottom ) ? actualBottom - baseBottom : 0;
             var mayOffset = hasCore && isFinite( baseBottom ) && ( 'off' !== styleMode || ! positionOverridden );
-            var pieces = [ toggle.getBoundingClientRect() ];
-            if ( wrap.classList.contains( 'ysch-open' ) ) {
-                var items = wrap.querySelectorAll( '.ysch-item' );
-                for ( var k = 0; k < items.length; k++ ) {
-                    var itemRect = items[ k ].getBoundingClientRect();
-                    if ( itemRect.width > 0 && itemRect.height > 0 && 'hidden' !== getComputedStyle( items[ k ] ).visibility ) { pieces.push( itemRect ); }
-                }
-            }
+            var pieces = [ layoutRect( toggle ) ];
+            if ( wrap.classList.contains( 'ysch-open' ) ) { pieces.push( layoutRect( list ) ); }
             var cs = getComputedStyle( wrap );
             var gap = parseFloat( cs.rowGap ) || parseFloat( cs.gap ) || 0;
             var offset = 0;
@@ -361,7 +375,21 @@
                     }
                 }
             }
-            writeOffset( '--ysch-cart-offset', Math.max( 0, Math.ceil( offset ) ) + 'px' );
+            offset = Math.max( 0, Math.ceil( offset ) );
+            writeOffset( '--ysch-cart-offset', offset + 'px' );
+
+            // 收合的選單仍佔著版面，不能擋到底下的購物車面板與頁面按鈕。
+            writeOffset( 'pointer-events', hasCore ? 'none' : '' );
+            toggle.style.pointerEvents = hasCore ? 'auto' : '';
+            // 購物車面板展開且左右重疊時先收起聊天按鈕，關閉面板後再顯示。
+            var panel = document.querySelector( '.ys-ec-mini-cart-panel.ys-ec-mini-cart-open' );
+            var panelRect = hasCore && panel ? panel.getBoundingClientRect() : null;
+            writeOffset( 'visibility', panelRect && pieces[ 0 ].left < panelRect.right && pieces[ 0 ].right > panelRect.left ? 'hidden' : '' );
+            // 抬高後放不下全部聯絡項目時，選單改成可以捲動。
+            var room = window.innerHeight - ( mayOffset ? baseBottom + offset : actualBottom ) - toggle.offsetHeight - gap - 8;
+            var tooTall = hasCore && list.scrollHeight > room;
+            list.style.maxHeight = tooTall ? Math.max( 60, Math.floor( room ) ) + 'px' : '';
+            list.style.overflow = tooTall ? 'hidden auto' : '';
 
             if ( qrCard && ( hasCore || integrated ) ) {
                 var anchor = widgetAnchor( wrap, toggle );
@@ -391,6 +419,9 @@
             new MutationObserver( function ( mutations ) {
                 for ( var i = 0; i < mutations.length; i++ ) {
                     var change = mutations[ i ];
+                    // 佈景捲動時常改 html／body 的行內樣式；購買列高度沒變就不重算。
+                    if ( 'style' === change.attributeName && ( change.target === document.body || change.target === document.documentElement )
+                        && lastBuyBar === document.body.style.getPropertyValue( '--ys-ec-buy-bar-height' ) ) { continue; }
                     if ( ( 'attributes' === change.type && ( change.target === document.body || change.target === document.documentElement || change.target === wrap || change.target.querySelector( '.ys-ec-mini-cart' ) ) ) || isCartNode( change.target ) ) {
                         schedule();
                         return;

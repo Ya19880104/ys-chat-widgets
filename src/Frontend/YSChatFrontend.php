@@ -179,7 +179,7 @@ class YSChatFrontend {
         $force = ( 'force' === $style_mode );
 
         // Wrap 定位一律 inline（主題極少覆蓋 fixed 的自訂 ID，故不用 !important）：含 center 對齊。
-        $wrap_pos  = 'position:fixed;z-index:99998;display:flex;flex-direction:column;gap:12px;bottom:' . $bottom . 'px;bottom:calc(var(--ysch-bottom, 30px) + max(var(--ys-ec-buy-bar-height, 0px), var(--ysch-safe-area, 0px)) + var(--ysch-cart-offset, 0px));';
+        $wrap_pos  = 'position:fixed;z-index:99998;display:flex;flex-direction:column;gap:12px;bottom:' . $bottom . 'px;';
         if ( 'center' === $position ) {
             $wrap_pos .= 'left:50%;transform:translateX(-50%);align-items:center;';
         } elseif ( 'left' === $position ) {
